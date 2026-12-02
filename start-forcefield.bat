@@ -1,47 +1,21 @@
 @echo off
 setlocal
 pushd "%~dp0"
-
-echo [1/4] Installing dependencies (if needed)...
-if not exist "node_modules\ws" (
-  call npm install
-  if errorlevel 1 (
-    echo Failed to install dependencies.
-    exit /b 1
-  )
+if not exist node_modules\ws\package.json (
+  call npm ci
+  if errorlevel 1 goto failed
 )
-
-echo [2/4] Starting Node.js server...
-set "PID8080="
-for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "(Get-NetTCPConnection -State Listen -LocalPort 8080 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess)"`) do set "PID8080=%%P"
-
-if defined PID8080 (
-  echo Port 8080 is already in use by PID %PID8080%. Skipping server start.
-) else (
-  start "Forcefield Server" cmd /k "cd /d %cd% && node server.js"
-)
-
-set /a WAIT_COUNT=0
-:wait_server
-powershell -NoProfile -Command "if ((Test-NetConnection 127.0.0.1 -Port 8080 -WarningAction SilentlyContinue).TcpTestSucceeded) { exit 0 } else { exit 1 }" >nul 2>&1
-if errorlevel 1 (
-  set /a WAIT_COUNT+=1
-  if %WAIT_COUNT% GEQ 10 (
-    echo Server is not reachable on 127.0.0.1:8080
-    popd
-    exit /b 1
-  )
-  timeout /t 1 /nobreak >nul
-  goto wait_server
-)
-
-echo [3/4] Opening browser...
-timeout /t 2 /nobreak >nul
-start "" "http://localhost:8080"
-
-echo [4/4] Starting PowerShell sensor...
-start "Forcefield Sensor" powershell -NoExit -ExecutionPolicy Bypass -File "%cd%\powershell-sensor.ps1" -Url ws://127.0.0.1:8080 -Target 127.0.0.1
-
-echo Forcefield stack launched.
+powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue) {exit 1};exit 0"
+if not errorlevel 1 start "ForceField server" node server.js
+powershell -NoProfile -Command "for ($i=0;$i -lt 12;$i++) {try {if ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 1 http://127.0.0.1:8080/health).Content -eq 'forcefield-wifi-lab-v2') {exit 0}} catch {}; Start-Sleep -Milliseconds 500}; exit 1"
+if errorlevel 1 goto failed
+start "" "http://127.0.0.1:8080"
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\powershell-sensor.ps1"
+if errorlevel 1 goto failed
 popd
-endlocal
+exit /b 0
+:failed
+echo Check Node.js, port 8080 and the Wi-Fi gateway. See README.md.
+pause
+popd
+exit /b 1

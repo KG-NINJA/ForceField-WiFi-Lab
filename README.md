@@ -1,142 +1,42 @@
-# Forcefield WiFi Motion Detector
+# ForceField WiFi Lab
 
-PowerShell measures latency jitter and sends a score over WebSocket to Node.js.  
-Node.js broadcasts to the browser, which renders geometric animation and voice alerts.
+Windows PCからWi-FiルーターへのICMP往復時間を計測し、ブラウザの六角形アニメーションで揺らぎを可視化します。元版の幾何学表示、音声通知、0〜20の平滑化スコアを引き継いでいます。人物や侵入を識別する精度は検証されていません。電波強度やCSIを取得する機能はありません。
 
-## GitHub Release Package
+## Windowsで起動
 
-This folder is prepared as a standalone GitHub-ready project.
+1. Windows 10/11にNode.js 22以上（npmを含む）をインストールし、Wi-Fiに接続します。
+2. 展開したフォルダーの `start-forcefield.bat` を実行します。初回は依存パッケージ取得にインターネット接続が必要です。
+3. ブラウザで測定先とLatencyを確認します。Voice alertsで音声を有効化できます。終了時はセンサーとサーバーの各ウィンドウでCtrl+Cを押します。
 
-Quick publish:
+アクティブな物理Wi-FiアダプターからIPv4ゲートウェイを1つに決められない場合は、次の手動起動を使います。VPN・有線LAN併用時はWindowsの経路選択も確認してください。
 
-```bash
-git init
-git add .
-git commit -m "Initial release: forcefield detector"
-```
+## 手動起動・切り分け
 
----
-
-## 日本語 (JA)
-
-### 研究成果サマリー
-
-今回の検証で、以下の条件を固定すると再現性高く動作することを確認しました。
-
-1. WebSocket 接続先を `ws://127.0.0.1:8080` に固定する  
-2. センサーターゲットを `127.0.0.1` に固定する（環境差の大きい WiFi ルータ依存を排除）  
-3. 起動順序を自動化する（Server -> Browser -> Sensor）  
-4. PowerShell は `ExecutionPolicy Bypass` で実行する  
-
-これにより、`Latency/Score` が `--` のまま止まる問題と、接続先解決の環境差を大幅に低減できます。
-
-### 再現可能な実験プロトコル
-
-#### 最短（推奨）
-
-```bat
-start-forcefield.bat
-```
-
-このバッチは以下を自動実行します。
-
-- 依存確認 (`npm install` 必要時のみ)
-- 8080 のサーバー起動（使用中なら既存を利用）
-- 8080 到達確認
-- ブラウザ起動
-- センサー起動 (`-Url ws://127.0.0.1:8080 -Target 127.0.0.1`)
-
-#### 手動実行
-
-```bash
-npm install
-node server.js
-```
-
-ブラウザで `http://localhost:8080` を開き、PowerShell で:
+プロジェクトフォルダーで以下を実行します。
 
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\powershell-sensor.ps1 -Url ws://127.0.0.1:8080 -Target 127.0.0.1
+npm ci
+npm start
 ```
 
-### 成功判定（検証指標）
-
-- サーバーに `Client connected` が2回以上出る（Browser + Sensor）
-- サーバーに `Score ... latency ... micro ...` が連続で出る
-- 画面左上の `Latency` と `Score` が `--` から数値へ遷移する
-- `Status` が `CALM/UNSTABLE/INTRUSION` に遷移する
-
-### 一般環境への適用ガイド
-
-- 実ネットワーク揺らぎで測る場合のみ `-Target` をゲートウェイIPに変更
-- `EADDRINUSE` の場合は既存8080プロセスを利用するか停止して再起動
-- `リモートサーバーに接続できません` は起動順序か接続先不一致が主因
-
----
-
-## English (EN)
-
-### Research Outcome Summary
-
-This run identified a reproducible baseline that works across general Windows setups:
-
-1. Fix WebSocket endpoint to `ws://127.0.0.1:8080`
-2. Fix sensor target to `127.0.0.1` for baseline reproducibility
-3. Enforce startup order (Server -> Browser -> Sensor)
-4. Run PowerShell with `ExecutionPolicy Bypass`
-
-This significantly reduces environment-specific failures where overlay values stay at `--`.
-
-### Reproducible Protocol
-
-#### One-click (recommended)
-
-```bat
-start-forcefield.bat
-```
-
-The batch script handles:
-
-- dependency check/install (`npm install` if missing)
-- server startup on port 8080 (or reuse if already active)
-- port reachability wait
-- browser launch
-- sensor launch (`-Url ws://127.0.0.1:8080 -Target 127.0.0.1`)
-
-#### Manual run
-
-```bash
-npm install
-node server.js
-```
-
-Open `http://localhost:8080`, then in PowerShell:
+http://127.0.0.1:8080 を開き、別のPowerShellで次を実行します。`192.168.1.1` は自身のルーターのIPv4アドレスに置き換えてください。
 
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\powershell-sensor.ps1 -Url ws://127.0.0.1:8080 -Target 127.0.0.1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\powershell-sensor.ps1 -Target 192.168.1.1
 ```
 
-### Success Criteria
+`-Target 127.0.0.1` は表示・通信の動作確認用です。Wi-Fi区間を通りません。8080が使用中の場合、起動バッチはヘルス応答が一致するサーバーだけを再利用します。センサーは同時に1本までです。
 
-- Server shows at least two `Client connected` logs (browser + sensor)
-- Server continuously logs `Score ... latency ... micro ...`
-- Browser overlay values switch from `--` to numbers
-- State transitions occur (`CALM`, `UNSTABLE`, `INTRUSION`)
+## 結果の読み方
 
-### Portability Notes
+- LatencyはICMPの往復時間（整数ms）。0 msはタイマー分解能以内の応答を含みます。
+- 既定で直近40回の平均からの偏差と標準偏差を使い、変動スコアを指数平滑化します。3以上をUNSTABLE、5以上をHIGH JITTERと表示します。閾値は経験的な表示用の値です。
+- NO REPLYはタイムアウト・測定失敗です。直前の窓とスコアをリセットし、次の成功から再開します。ICMP応答を無効にしているルーターでは継続して欠測になります。
+- 受信が5秒途絶えるとNO DATAになります。画面にデータが届く前はWAITINGです。
+- Export recent JSONで、そのタブが受信した最新5,000イベントを保存できます。timeはサーバー受信時刻（UTC）。タブを閉じると履歴は消えます。欠測区間は補間しません。
 
-- For real WiFi jitter experiments, replace `-Target 127.0.0.1` with your gateway/router IP
-- If `EADDRINUSE` appears, reuse the current server or stop the existing process
-- `Unable to connect to endpoint` typically means wrong startup order or wrong endpoint
+## 検証
 
----
+`npm test` でローカルHTTP・WebSocket経路、連続測定、欠測後の復帰、切断、およびブラウザの接続元制限を検証します。実機ではループバックで数値表示を確認してから、Wi-Fiゲートウェイを指定して観測してください。
 
-## Files
-
-- `server.js` - HTTP + WebSocket server on port 8080
-- `index.html` - Canvas visualization and voice alert UI
-- `powershell-sensor.ps1` - latency sensor and WebSocket sender
-- `start-forcefield.bat` - one-click startup for Windows
-- `package.json` - minimal Node.js dependency setup
+[元のForceFieldプロジェクト](https://github.com/KG-NINJA/ForceField-Wi-Fi-fluctuation-detection) · [License](LICENSE)
