@@ -63,6 +63,8 @@
       const scoreEl = document.getElementById("score");
       const statusEl = document.getElementById("status");
       const wsEl = document.getElementById("ws");
+      const voiceEl = document.getElementById("voice");
+      voiceEl.disabled = !window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== "function";
 
       let width = 0;
       let height = 0;
@@ -97,7 +99,7 @@
       }
 
       function speakJitter() {
-        if (!("speechSynthesis" in window)) return;
+        if (voiceEl.disabled || !voiceEl.checked) return;
         const utterance = new SpeechSynthesisUtterance(
           "High network jitter"
         );
@@ -169,7 +171,7 @@
           scoreEl.textContent = `Score: ${nowScore.toFixed(1)}`;
           statusEl.textContent = `Status: ${getStatus(nowScore)}`;
 
-          if (document.querySelector("#voice").checked && prevScore < 5 && nowScore >= 5) {
+          if (prevScore < 5 && nowScore >= 5) {
             speakJitter();
           }
         });
@@ -291,7 +293,6 @@
       }
 
       window.addEventListener("resize", resize);
-      speechSynthesis.onvoiceschanged = () => {};
       resize();
       connectSocket();
       draw();
