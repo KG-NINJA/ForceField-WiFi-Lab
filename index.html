@@ -49,7 +49,10 @@
     <div id="overlay">
       <div id="latency">Latency: -- ms</div>
       <div id="score">Score: --</div>
-      <div id="status">Status: CALM</div>
+      <div id="status">Status: WAITING</div>
+      <div id="target">ICMP target: --</div>
+      <label><input id="voice" type="checkbox"> Voice alerts</label>
+      <button id="save">Export recent JSON</button>
       <div id="ws">WS: CONNECTING</div>
     </div>
 
@@ -79,7 +82,7 @@
       }
 
       function getStatus(score) {
-        if (score >= 5) return "INTRUSION";
+        if (score >= 5) return "HIGH JITTER";
         if (score >= 3) return "UNSTABLE";
         return "CALM";
       }
@@ -93,10 +96,10 @@
         return candidates[0] || voices[0];
       }
 
-      function speakIntrusion() {
+      function speakJitter() {
         if (!("speechSynthesis" in window)) return;
         const utterance = new SpeechSynthesisUtterance(
-          "An intruder has penetrated our forcefield"
+          "High network jitter"
         );
         utterance.rate = 0.86;
         utterance.pitch = 0.62;
@@ -107,36 +110,29 @@
         speechSynthesis.speak(utterance);
       }
 
+      const historyLog = [];
+      let staleTimer;
+      function clearReading(state) {
+        nowMicro = nowScore = prevScore = 0;
+        latencyEl.textContent = "Latency: -- ms";
+        scoreEl.textContent = "Score: --";
+        statusEl.textContent = "Status: " + state;
+      }
+      document.querySelector("#save").onclick = () => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(historyLog)], {type: "application/json"}));
+        a.download = "forcefield-observations.json";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      };
+
       function connectSocket() {
         wsEl.textContent = "WS: CONNECTING";
-        const candidates = ["ws://localhost:8080", "ws://127.0.0.1:8080"];
-        const sameOrigin =
-          window.location.host && window.location.protocol !== "file:"
-            ? `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}`
-            : null;
-        if (sameOrigin && !candidates.includes(sameOrigin)) {
-          candidates.unshift(sameOrigin);
-        }
-
-        let ws = null;
+        const ws = new WebSocket("ws://" + location.host + "/");
         let connected = false;
-        for (const url of candidates) {
-          try {
-            ws = new WebSocket(url);
-            ws.datasetUrl = url;
-            break;
-          } catch (error) {
-          }
-        }
-        if (!ws) {
-          wsEl.textContent = "WS: FAILED";
-          setTimeout(connectSocket, 1000);
-          return;
-        }
-
         ws.addEventListener("open", () => {
           connected = true;
-          wsEl.textContent = `WS: CONNECTED (${ws.datasetUrl})`;
+          wsEl.textContent = `WS: CONNECTED (${ws.url})`;
         });
 
         ws.addEventListener("message", (event) => {
@@ -146,6 +142,12 @@
           } catch (error) {
             return;
           }
+          historyLog.push(payload);
+          if (historyLog.length > 5000) historyLog.shift();
+          document.querySelector("#target").textContent = "ICMP target: " + (payload.target || "--");
+          clearTimeout(staleTimer);
+          staleTimer = setTimeout(() => clearReading("NO DATA"), 5000);
+          if (payload.state !== "SAMPLE") { clearReading(payload.state); return; }
           if (
             typeof payload !== "object" ||
             payload === null ||
@@ -167,12 +169,14 @@
           scoreEl.textContent = `Score: ${nowScore.toFixed(1)}`;
           statusEl.textContent = `Status: ${getStatus(nowScore)}`;
 
-          if (prevScore < 5 && nowScore >= 5) {
-            speakIntrusion();
+          if (document.querySelector("#voice").checked && prevScore < 5 && nowScore >= 5) {
+            speakJitter();
           }
         });
 
         ws.addEventListener("close", () => {
+          clearTimeout(staleTimer);
+          clearReading("DISCONNECTED");
           wsEl.textContent = "WS: RETRYING";
           setTimeout(connectSocket, 1000);
         });
@@ -219,7 +223,7 @@
           glow = "rgba(187, 100, 255, 0.5)";
           color = "#b17dff";
           distortion = 0.06;
-        } else if (status === "INTRUSION") {
+        } else if (status === "HIGH JITTER") {
           speed = 0.014;
           glow = "rgba(255, 70, 70, 0.55)";
           color = "#ff5f5f";
@@ -241,12 +245,12 @@
         ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
         ctx.fillRect(0, 0, width, height);
 
-        const pulseScale = 1 + Math.sin(pulse) * (status === "INTRUSION" ? 0.18 : 0.06);
+        const pulseScale = 1 + Math.sin(pulse) * (status === "HIGH JITTER" ? 0.18 : 0.06);
 
         ctx.save();
         ctx.translate(offsetX, offsetY);
         ctx.shadowColor = glow;
-        ctx.shadowBlur = (status === "INTRUSION" ? 40 : 25) + microGlowBoost;
+        ctx.shadowBlur = (status === "HIGH JITTER" ? 40 : 25) + microGlowBoost;
 
         drawHexagon(
           centerX,
@@ -265,7 +269,7 @@
           color
         );
 
-        if (status === "INTRUSION") {
+        if (status === "HIGH JITTER") {
           for (let i = 0; i < 18; i += 1) {
             const angle = rotation * 2 + (Math.PI * 2 * i) / 18;
             const r = baseRadius * (1.7 + (i % 3) * 0.18);
