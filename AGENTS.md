@@ -86,12 +86,4 @@ were reloaded by an already-running session without observing a reload.
 
 
 
-Repository: `KG-NINJA/ForceField-Wi-Fi-fluctuation-detection`.
-
-For setup or project-specific behavior, consult `README.md`.
-
-No standard validation command was verified in the inspected manifests. Consult the relevant project documentation; do not invent a command. Documentation changes still require `git diff --check` and scoped diff review.
-
-Existing CI/deployment definitions: none found in `.github/workflows/`. Inspect applicable triggers before push/merge. A workflow filename alone does not prove a deploy target or successful deployment.
-
-No deployment route was verified from workflow definitions. For a runtime change, identify the existing documented route before deploying; for this instruction-only change, manual deployment is not required.
+Repository: KG-NINJA/ForceField-WiFi-Lab. See README.md for startup and npm test for validation.
